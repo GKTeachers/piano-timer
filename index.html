@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Piano practice timer</title>
+<meta name="claude:search" content="A practice timer for children that only runs while the microphone hears a piano. Pick a picture scene and a number of minutes: Lake cleanup counts down as litter floats away, Camp night counts up as a campsite fills with stars and animals. Musical notes drift across the sky while the piano plays. Illustrated, full screen, made for a tablet. Also a music practice clock or piano countdown.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
+<style>
+/* One picture-book palette in both themes: lake teal, night blue, coral for actions */
+:root{color-scheme:light;--ink:#123b46;--paper:#fff;--coral:#e4502f;--sky:#bfe9f2;--line:#c9dfe3}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--sky);color:var(--ink);font:500 18px/1.4 "Baloo 2","Nunito","Trebuchet MS",sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+button{font:inherit;font-weight:700;line-height:1.1;color:inherit;border:0;background:none;cursor:pointer;min-height:48px;touch-action:manipulation}
+button:focus-visible,select:focus-visible{outline:4px solid #ffb703;outline-offset:3px}
+h1,h2,p{margin:0}
+[hidden]{display:none!important}
+.go{background:var(--coral);color:#fff;border-radius:999px;padding:16px 34px;font-size:24px;font-weight:800}
+.soft{background:#e3f3f6;border-radius:999px;padding:12px 24px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#home{min-height:100%;padding:clamp(16px,3vw,36px) max(16px,4vw);display:flex;flex-direction:column;gap:20px;max-width:1180px;margin:auto}
+#home header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:clamp(28px,4.4vw,44px);line-height:1.05;font-weight:800}
+.picks{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pick{padding:0;border-radius:26px;overflow:hidden;background:var(--paper);text-align:left;border:6px solid var(--paper);display:block}
+.pick[aria-pressed=true]{border-color:var(--coral)}
+.pick svg{display:block;width:100%;height:clamp(170px,50vh,480px)}
+.pick b{display:block;font-size:clamp(19px,2.6vw,26px);padding:10px 14px 0}
+.pick span{display:block;font-weight:500;font-size:16px;padding:2px 14px 12px}
+.row{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.step{display:flex;align-items:center;gap:8px;background:var(--paper);border-radius:999px;padding:6px}
+.step button{width:56px;height:56px;border-radius:50%;background:#e3f3f6;font-size:32px;line-height:1}
+.step output{min-width:116px;text-align:center;font-weight:800;font-size:28px}
+.pre{display:flex;gap:8px;flex-wrap:wrap}
+.pre button{background:var(--paper);border-radius:999px;padding:0 18px}
+.pre button[aria-pressed=true]{background:var(--ink);color:#fff}
+#msg{background:#fff1c9;border-radius:18px;padding:12px 18px}
+#opts{background:var(--paper);border-radius:22px;padding:16px 20px;display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+#opts label{display:flex;gap:10px;align-items:center}
+select{font:500 17px "Baloo 2",sans-serif;min-height:48px;border-radius:12px;border:2px solid var(--line);padding:0 10px;background:#fff;color:var(--ink)}
+@media(max-width:560px){.go{width:100%}.row{justify-content:center}}
+</style>
+<main id="home">
+  <header><h1>Piano practice</h1><button id="gear" class="soft" aria-expanded="false" aria-controls="opts">Settings</button></header>
+  <div id="opts" hidden>
+    <label for="buf">Quiet time allowed
+      <select id="buf"><option value="10">10 seconds</option><option value="15" selected>15 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option></select></label>
+    <label for="sens">Microphone
+      <select id="sens"><option value="-86">Extra sensitive</option><option value="-76" selected>Normal</option><option value="-64">Less sensitive</option></select></label>
+  </div>
+  <p id="msg" role="status" hidden></p>
+  <div class="picks">
+    <button class="pick" id="p-lake" data-k="lake" aria-pressed="true"><svg aria-hidden="true"></svg><b>Lake cleanup</b><span>Counts down</span></button>
+    <button class="pick" id="p-camp" data-k="camp" aria-pressed="false"><svg aria-hidden="true"></svg><b>Camp night</b><span>Counts up</span></button>
+  </div>
+  <div class="row">
+    <div class="step"><button id="less" aria-label="One minute less">&minus;</button><output id="mins">20 min</output><button id="more" aria-label="One minute more">+</button></div>
+    <div class="pre" id="pre"></div>
+    <button class="go" id="start">Start</button>
+  </div>
+</main>
+
+<style>
+#play{position:fixed;inset:0;overflow:hidden;background:#123b46}
+#scene{position:absolute;inset:0;width:100%;height:100%}
+#clock{position:absolute;top:4vh;left:0;right:0;text-align:center;font-weight:800;font-size:clamp(72px,17vh,190px);line-height:1;font-variant-numeric:tabular-nums;color:var(--ink);pointer-events:none}
+#sub{display:block;font-size:clamp(18px,3vh,28px);font-weight:700;line-height:1.3}
+.camp #clock{color:#fff6dc}
+#ear{position:absolute;left:20px;bottom:20px;display:flex;align-items:center;gap:12px;background:#fff;border-radius:999px;padding:8px 22px 8px 8px;font-weight:700}
+#ear svg{width:52px;height:52px}
+#ring{transition:stroke-dashoffset .25s linear}
+#pause{position:absolute;right:20px;bottom:20px;background:#fff;border-radius:999px;padding:0 30px;height:68px;font-size:22px}
+#full,#home2{position:absolute;top:20px;background:#ffffffb8;border-radius:999px;padding:0 22px;font-size:17px}#full{right:20px}#home2{left:20px}
+#dim{position:absolute;inset:0;background:#0b2440;opacity:0;transition:opacity 1.5s;pointer-events:none}
+.sleep #dim{opacity:.55}
+.sleep #clock{color:#fff}
+/* Notes dip under the clock so the numbers stay clear. Deep colours with a white edge by day, pale ones with a navy edge at night */
+#notes{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#notes div{position:absolute;left:0;top:var(--y);animation:across 12s linear forwards}
+#notes svg{display:block;height:var(--h);width:var(--h);overflow:visible;animation:dip 12s ease-in-out forwards}
+#notes path{stroke:#fff;stroke-width:7;paint-order:stroke;stroke-linejoin:round}
+.camp #notes path{stroke:#141d54}
+@keyframes across{from{transform:translateX(-12vh)}to{transform:translateX(calc(100vw + 4vh))}}
+@keyframes dip{0%,100%{transform:translateY(0) rotate(-12deg)}30%{transform:translateY(17vh) rotate(8deg)}50%{transform:translateY(20vh) rotate(-6deg)}70%{transform:translateY(17vh) rotate(8deg)}}
+.sheet{position:absolute;inset:0;background:#0b2440b0;display:grid;place-items:center;padding:16px;overflow:auto}
+.sheet>div{background:#fff;border-radius:32px;padding:26px 30px;text-align:center;display:grid;gap:16px;justify-items:center;width:min(520px,100%)}
+.sheet h2{font-size:36px;line-height:1.05;font-weight:800}
+#stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+#stats div{font-size:15px;line-height:1.25}#stats b{display:block;font-size:26px}
+.btns{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.trash,.pop{transition:transform 5s ease-in-out,opacity 5s ease-in}
+.pop{opacity:0;transition:opacity 2.5s}
+.pop.on{opacity:1}
+.trash.gone{transform:translateY(-620px);opacity:0}
+.trash .bub{opacity:0;transition:opacity .8s}.trash.gone .bub{opacity:1}
+.bob{animation:bob 6s ease-in-out infinite alternate}
+.swim{animation:swim 34s linear infinite}
+.flick{animation:flick 1.3s ease-in-out infinite alternate;transform-origin:0 0}
+.still *{animation:none!important;transition:none!important}
+.sleep .bob,.sleep .swim,.sleep .flick{animation-play-state:paused}
+@keyframes bob{to{transform:translateY(10px)}}
+@keyframes swim{from{transform:translateX(var(--a))}to{transform:translateX(var(--b))}}
+@keyframes flick{from{transform:scale(1,.92)}to{transform:scale(1.05,1.06)}}
+</style>
+<section id="play" hidden>
+  <svg id="scene" aria-hidden="true"></svg>
+  <div id="notes" aria-hidden="true"></div>
+  <div id="dim"></div>
+  <div id="clock" role="timer"><span id="num">20:00</span><span id="sub"></span></div>
+  <div id="ear"><svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" fill="#e3f3f6"/><circle id="ring" cx="26" cy="26" r="22" fill="none" stroke="#e4502f" stroke-width="6" stroke-linecap="round" stroke-dasharray="138.3" transform="rotate(-90 26 26)"/><path d="M21 34V18l13-3v16" fill="none" stroke="#123b46" stroke-width="3.5" stroke-linejoin="round"/><circle cx="18" cy="34" r="4" fill="#123b46"/><circle cx="31" cy="31" r="4" fill="#123b46"/></svg><span id="say">Play to start</span></div>
+  <button id="home2">Home</button>
+  <button id="full">Full screen</button>
+  <button id="pause">Pause</button>
+  <div class="sheet" id="paused" hidden><div><h2 id="ph">Paused</h2><p id="pp" hidden></p><div class="btns"><button class="go" id="cont">Keep going</button><button class="soft" id="quit">Stop for today</button><button class="soft" id="gohome">Home</button></div></div></div>
+  <div class="sheet" id="done" hidden><div>
+    <h2 id="dh"></h2><div id="stats"></div>
+    <div class="btns"><button class="go" id="fin">Home</button><button class="soft" id="extra">Keep playing</button></div>
+  </div></div>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('piano-timer-'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('piano-timer-'+k,JSON.stringify(v))}catch{}}};
+const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
+/* ---------- Animal faces, drawn around 0,0 at about 45 units radius ---------- */
+const eyes=(x=15,y=-4,r=5)=>`<circle cx="${-x}" cy="${y}" r="${r}" fill="#22303a"/><circle cx="${x}" cy="${y}" r="${r}" fill="#22303a"/><circle cx="${-x+2}" cy="${y-2}" r="1.7" fill="#fff"/><circle cx="${x+2}" cy="${y-2}" r="1.7" fill="#fff"/>`;
+const smile=(y=16)=>`<path d="M-8 ${y}q8 8 16 0" fill="none" stroke="#22303a" stroke-width="3" stroke-linecap="round"/>`;
+const pair=s=>s+`<g transform="scale(-1 1)">${s}</g>`;
+const face={
+ Duck:`<circle r="38" fill="#ffd54a"/><path d="M-4-36q-2-14 10-14q-4 8 2 14z" fill="#ffd54a"/>${eyes(16,-8)}<ellipse cy="12" rx="19" ry="9" fill="#f28c28"/><path d="M-17 12h34" stroke="#b85f10" stroke-width="2.5"/>`,
+ Frog:pair(`<circle cx="21" cy="-28" r="15" fill="#6cc04a"/><circle cx="21" cy="-29" r="9" fill="#fff"/><circle cx="21" cy="-28" r="5" fill="#22303a"/>`)+`<ellipse cy="4" rx="43" ry="34" fill="#6cc04a"/><path d="M-22 10q22 20 44 0" fill="none" stroke="#2f6b22" stroke-width="4" stroke-linecap="round"/>${pair('<circle cx="30" cy="8" r="6" fill="#f6a8a0"/>')}`,
+ Turtle:`<path d="M-46 18a46 46 0 0 1 92 0z" fill="#3e8f5a"/><path d="M-24-20l14 14-6 24M24-20l-14 14 6 24M-10-6h20" fill="none" stroke="#2a6a41" stroke-width="4"/><ellipse cy="20" rx="27" ry="22" fill="#a8d672"/>${eyes(11,16,4.5)}${smile(26)}`,
+ Otter:pair('<circle cx="30" cy="-25" r="10" fill="#7a5238"/>')+`<ellipse rx="42" ry="38" fill="#94664a"/><ellipse cy="14" rx="26" ry="19" fill="#f0d9bf"/>${eyes(17,-8)}<ellipse cy="5" rx="7" ry="5" fill="#22303a"/>${smile(15)}`,
+ Crab:pair('<path d="M34-6q18-8 14-26" fill="none" stroke="#d8432e" stroke-width="7"/><path d="M36-30a13 13 0 1 1 22 4l-10-6z" fill="#ef5a41"/><path d="M34 16l14 8M28 24l12 12" stroke="#d8432e" stroke-width="6" stroke-linecap="round"/>')+`<ellipse cy="6" rx="40" ry="28" fill="#ef5a41"/>${eyes(13,-2)}${smile(12)}`,
+ Fish:`<path d="M26 0l28-22v44z" fill="#f28c28"/><path d="M-10-26q14-20 26 2z" fill="#f28c28"/><ellipse cx="-6" rx="42" ry="28" fill="#ffa63d"/><path d="M-6-27q12 27 0 55M12-24q10 24 0 48" stroke="#fff" stroke-width="7" fill="none"/><circle cx="-28" cy="-5" r="5.5" fill="#22303a"/><circle cx="-26" cy="-7" r="1.8" fill="#fff"/><path d="M-38 9q7 5 12-1" fill="none" stroke="#22303a" stroke-width="3" stroke-linecap="round"/>`,
+ Fox:pair('<path d="M12-28L38-54l4 40z" fill="#e8742c"/><path d="M22-30l13-14 2 22z" fill="#5b2c17"/>')+`<path d="M-44-12q44-42 88 0q0 34-44 54q-44-20-44-54z" fill="#e8742c"/><path d="M-43 0q28-4 43 24q15-28 43-24q-6 26-43 42q-37-16-43-42z" fill="#fff4e6"/>${eyes(18,-4)}<ellipse cy="26" rx="7" ry="5.5" fill="#22303a"/>`,
+ Owl:pair('<path d="M14-30L38-52l2 30z" fill="#6f5a8c"/>')+`<ellipse rx="42" ry="40" fill="#8570a5"/>${pair('<circle cx="17" cy="-4" r="19" fill="#fff4e6"/><circle cx="17" cy="-4" r="8" fill="#22303a"/><circle cx="20" cy="-7" r="2.6" fill="#fff"/>')}<path d="M-7 8h14l-7 14z" fill="#ffb703"/>`,
+ Hedgehog:`<path d="M-50 10l8-12-8-12 14-4-2-15 14 3 5-15 12 9 7-14 9 13 13-9 3 15 15-2-3 14 13 5-8 12 8 12z" fill="#75543f"/><ellipse cy="10" rx="35" ry="30" fill="#f0d2ae"/>${eyes(14,2)}<ellipse cy="15" rx="7" ry="5.5" fill="#22303a"/>${smile(24)}`,
+ Bear:pair('<circle cx="29" cy="-29" r="14" fill="#8a5a3b"/><circle cx="29" cy="-29" r="7" fill="#d9a983"/>')+`<circle r="41" fill="#a06c48"/><ellipse cy="14" rx="21" ry="16" fill="#f0d2ae"/>${eyes(16,-8)}<ellipse cy="8" rx="8" ry="6" fill="#22303a"/>${smile(17)}`,
+ Rabbit:pair('<ellipse cx="15" cy="-42" rx="10" ry="26" fill="#f3ece6"/><ellipse cx="15" cy="-40" rx="5" ry="18" fill="#f3b3b0"/>')+`<ellipse cy="6" rx="38" ry="34" fill="#f3ece6"/>${eyes(15,0)}<path d="M-5 11h10l-5 6z" fill="#e4776f"/>${smile(19)}`,
+ Raccoon:pair('<path d="M16-30L38-46l4 28z" fill="#5d6a75"/>')+`<ellipse rx="44" ry="37" fill="#9aa8b3"/><path d="M-43-4q20-18 43 2q23-20 43-2q-6 22-26 18q-11-2-17-12q-6 10-17 12q-20 4-26-18z" fill="#3b4650"/>${pair('<circle cx="18" cy="-1" r="7.5" fill="#fff"/><circle cx="18" cy="0" r="4.5" fill="#22303a"/>')}<ellipse cy="17" rx="7" ry="5" fill="#22303a"/>${smile(23)}`
+};
+const at=(x,y,s,k)=>`<g transform="translate(${x} ${y}) scale(${s})">${k}</g>`;
+const sit=(k,c,belly='#f0d2ae')=>`<ellipse cy="62" rx="34" ry="38" fill="${c}"/><ellipse cy="68" rx="20" ry="26" fill="${belly}"/>${face[k]}`;
+
+/* ---------- Litter ---------- */
+const junk=[
+ '<rect x="-14" y="-18" width="28" height="52" rx="8" fill="#9fd8c4"/><rect x="-6" y="-34" width="12" height="18" fill="#9fd8c4"/><rect x="-8" y="-40" width="16" height="9" rx="2" fill="#e4502f"/><rect x="-14" y="-2" width="28" height="16" fill="#fff"/>',
+ '<rect x="-17" y="-26" width="34" height="52" rx="5" fill="#d6453d"/><rect x="-17" y="-26" width="34" height="8" rx="3" fill="#cfd8dc"/><rect x="-17" y="19" width="34" height="7" rx="3" fill="#cfd8dc"/><path d="M-17 2q17-12 34 0v8q-17-12-34 0z" fill="#fff"/>',
+ '<circle r="32" fill="#39434a"/><circle r="16" fill="#8b979d"/><circle r="24" fill="none" stroke="#56636b" stroke-width="4" stroke-dasharray="8 6"/>',
+ '<path d="M-24-20q4-16 12-16v16h24v-16q8 0 12 16l4 48q-28 12-56 0z" fill="#f7f3ea"/><path d="M-12 0q12 8 24 0" stroke="#c9c1ad" stroke-width="4" fill="none"/>',
+ '<path d="M-20-32h26v34q26 2 26 22v6h-52z" fill="#8a5a3b"/><path d="M-20 24h52v8h-52z" fill="#4b2f1f"/><path d="M-6-20h12M-6-10h12M-6 0h12" stroke="#f0d2ae" stroke-width="4"/>',
+ '<path d="M-20-26h40l-6 54h-28z" fill="#fff"/><path d="M-18-8h36l-2 18h-32z" fill="#f2b134"/><rect x="-23" y="-32" width="46" height="8" rx="3" fill="#7d5a44"/><path d="M4-32l8-20" stroke="#e4502f" stroke-width="5"/>'
+];
+
+/* ---------- Scenes. H is 750; W follows the screen so nothing is cropped ---------- */
+function build(svg,k,W,small){
+ const H=750,id=svg.id||k;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('preserveAspectRatio','xMidYMid slice');
+ const X=f=>Math.round(f*W),g=Math.min(1,Math.max(.62,W/1000));
+ const pop=(t,s)=>`<g class="pop" data-t="${t}">${s}</g>`;
+ const grad=(n,a,b)=>`<linearGradient id="${id}-${n}" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+ if(k==='lake'){
+  const spots=[[.12,330],[.88,335],[.38,340],[.66,430],[.24,470],[.8,520],[.5,520],[.1,585],[.36,640],[.63,655],[.9,650],[.2,690]];
+  const fish=(y,c,d,s,t,f)=>pop(t,`<g class="swim" style="--a:${d>0?-120:W+120}px;--b:${d>0?W+120:-120}px;animation-delay:${f}s"><g transform="translate(0 ${y}) scale(${-d*s} ${s})"><path d="M26 0l26-18v36z" fill="${c}"/><ellipse rx="34" ry="20" fill="${c}"/><path d="M-4-19q9 19 0 38" stroke="#fff" stroke-width="5" fill="none" opacity=".7"/><circle cx="-20" cy="-4" r="4" fill="#22303a"/></g></g>`);
+  svg.innerHTML=`<defs>${grad('s','#8fd8ec','#e9f8f3')}${grad('w','#5fd3da','#1683a4')}${grad('m','#a3a56c','#5d6340')}</defs>
+  <rect width="${W}" height="${H}" fill="url(#${id}-s)"/>
+  <circle cx="${X(.86)}" cy="${W<800?195:90}" r="46" fill="#ffd54a"/>
+  <path d="M0 250Q${X(.2)} 130 ${X(.42)} 235T${X(.8)} 205T${W} 225V340H0z" fill="#a5d6bf"/>
+  <path d="M0 275Q${X(.16)} 205 ${X(.34)} 275T${X(.7)} 262T${W} 262V340H0z" fill="#62ad7c"/>
+  ${[.04,.1,.9,.97].map((f,i)=>`<g transform="translate(${X(f)} ${272-i%2*8})"><rect x="-5" width="10" height="34" fill="#7a5238"/><path d="M0-74L30 6h-60z" fill="#2f7d55"/><path d="M0-74L30 6H0z" fill="#25684a"/></g>`).join('')}
+  <path d="M0 300q${W/16}-10 ${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0V${H}H0z" fill="url(#${id}-w)"/>
+  <path d="M${X(.3)} 300L${X(.18)} ${H}h${X(.16)}L${X(.4)} 300zM${X(.62)} 300L${X(.66)} ${H}h${X(.13)}L${X(.7)} 300z" fill="#fff" opacity=".12"/>
+  <path d="M0 708Q${X(.25)} 672 ${X(.5)} 704T${W} 694V${H}H0z" fill="#ecd49a"/>
+  ${[.05,.3,.56,.78,.95].map((f,i)=>pop(.15+i*.16,`<g transform="translate(${X(f)} 712)" fill="none" stroke="${i%2?'#2f9b6a':'#1f7f63'}" stroke-width="11" stroke-linecap="round"><path d="M0 0q-18-34 0-66t0-${50+i*9}M20 4q16-28 0-${54+i*6}"/></g>`)).join('')}
+  <path class="murk" d="M0 300q${W/16}-10 ${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0t${W/8} 0V${H}H0z" fill="url(#${id}-m)"/>
+  ${fish(420,'#ff8a5c',1,.9*g,.2,-6)}${fish(560,'#ffd54a',-1,1.1*g,.36,-20)}${fish(490,'#ef6f9b',1,.8*g,.53,-15)}${fish(625,'#7b6fd0',-1,.9*g,.7,-4)}${fish(395,'#fff',-1,.7*g,.86,-27)}
+  ${pop(.44,`<g class="bob">${at(X(.76),300,.95*g,`<path d="M-26 34q66-14 120 0q-8-10-4-34q-34 22-52 4z" fill="#f2c230"/><path d="M-30 20q0 34 50 34q60 0 74-46q-30 20-70 8z" fill="#ffd54a"/>`+at(-14,-14,.86,face.Duck))}</g>`)}
+  ${pop(.6,`<g class="bob" style="animation-delay:-3s">${at(X(.2),296,.9*g,`<ellipse cy="30" rx="72" ry="13" fill="#3e8f5a"/>`+face.Frog)}</g>`)}
+  ${pop(.78,`<g class="bob" style="animation-delay:-2s">${at(X(.49),305,.9*g,`<ellipse cx="4" cy="34" rx="66" ry="16" fill="#7a5238"/>`+face.Otter)}</g>`)}
+  ${pop(.93,at(X(.66),692,.8*g,face.Crab))}
+  ${spots.map(([f,y],i)=>`<g class="trash" data-t="${(i+1)/12}"><g class="bob" style="animation-delay:${-i*1.3}s"><g transform="translate(${X(f)} ${y}) rotate(${(i*47)%50-25}) scale(${1.05*g})"><g class="bub"><circle r="58" fill="#fff" opacity=".35"/><circle r="58" fill="none" stroke="#fff" stroke-width="3"/><path d="M-38-20q8-20 26-24" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></g>${junk[i%6]}</g></g></g>`).join('')}`;
+ }else{
+  let r=7;const rnd=()=>(r=r*16807%2147483647)/2147483647;
+  const stars=Array.from({length:46},(_,i)=>{let x=rnd()*W,y=rnd()*330+14;if(y<205&&Math.abs(x-W/2)<230)y+=195;const s=i%6===0?9:3+rnd()*2.4;return pop(.01+i/47,i%6===0?`<path transform="translate(${x} ${y}) scale(${s/9*1.5})" d="M0-10L3-3 10 0 3 3 0 10-3 3-10 0-3-3z" fill="#ffe08a"/>`:`<circle cx="${x}" cy="${y}" r="${s*.8}" fill="#fff6dc"/>`)}).join('');
+  const pine=(x,y,s,c)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${c}"><rect x="-7" y="-10" width="14" height="40"/><path d="M0-190L42-90h-20L62-10h-124L-22-90h-20z"/></g>`;
+  svg.innerHTML=`<defs>${grad('n','#141d54','#5a4f9c')}${grad('d','#4b4a9c','#f29a86')}${grad('f','#ffd54a','#f2612c')}</defs>
+  <rect width="${W}" height="${H}" fill="url(#${id}-n)"/><rect class="dusk" width="${W}" height="${H}" fill="url(#${id}-d)"/>
+  ${stars}
+  <g class="moon"><circle r="44" fill="#fff1c4"/><circle cx="-14" cy="-10" r="9" fill="#ecd99c"/><circle cx="14" cy="12" r="12" fill="#ecd99c"/><circle cx="14" cy="-22" r="5" fill="#ecd99c"/></g>
+  <path d="M0 440L${X(.16)} 330L${X(.3)} 420L${X(.48)} 300L${X(.68)} 425L${X(.85)} 340L${W} 430V${H}H0z" fill="#3c3f86"/>
+  <path d="M${X(.48)} 300L${X(.53)} 331L${X(.49)} 340L${X(.455)} 334L${X(.435)} 328z" fill="#cfd0f2"/>
+  ${[.03,.1,.17,.25,.72,.8,.88,.96].map((f,i)=>pine(X(f),500,.62+(i*37%10)/24,'#24316b')).join('')}
+  <path d="M0 505Q${X(.3)} 462 ${X(.6)} 492T${W} 482V${H}H0z" fill="#2b5a55"/>
+  <path d="M0 610Q${X(.4)} 560 ${W} 604V${H}H0z" fill="#234a48"/>
+  ${pine(X(-.005),600,1.25,'#173a45')}${pine(X(1.0),610,1.3,'#173a45')}
+  ${pop(.1,at(X(.25),585,1.15*g,'<path d="M0-140L-130 0h260z" fill="#e4502f"/><path d="M0-140L130 0h-52z" fill="#b93a20"/><path d="M0-104L-40 0h80z" fill="#ffcf70"/><path d="M0-104L-40 0h22zM0-104L40 0h-22z" fill="#ff8a5c"/><path d="M0-140v-16" stroke="#ffcf70" stroke-width="6"/>'))}
+  ${pop(.2,at(X(.54),664,1.1*g,'<g stroke-linecap="round" stroke-width="17"><path d="M-46 8L40-8" stroke="#7a5238"/><path d="M46 8L-40-8" stroke="#94664a"/></g><g fill="#7f8b9a"><ellipse cx="-62" cy="16" rx="15" ry="10"/><ellipse cx="-32" cy="24" rx="16" ry="10"/><ellipse cx="2" cy="27" rx="16" ry="10"/><ellipse cx="35" cy="24" rx="16" ry="10"/><ellipse cx="62" cy="16" rx="14" ry="10"/></g>'))}
+  ${pop(.3,at(X(.54),664,1.1*g,`<circle cy="-20" r="150" fill="#ffb95e" opacity=".16"/><circle cy="-20" r="95" fill="#ffb95e" opacity=".18"/><g class="flick"><path d="M0-104q10 34 32 54q18 24-2 48q-30 16-60 0q-20-22 0-46q4 10 12 12q-4-40 18-68z" fill="url(#${id}-f)"/><path d="M2-50q16 24 12 40q-14 12-28 0q-4-16 16-40z" fill="#fff1c4"/></g>`))}
+  ${pop(.42,`<path d="M${X(.25)} ${585-150*g}Q${X(.5)} 520 ${X(.94)} 420" fill="none" stroke="#fff1c4" stroke-width="3"/>`+[.2,.4,.6,.8].map((t,i)=>{const a=(1-t)**2,b=2*t*(1-t),c=t*t;return `<circle cx="${a*X(.25)+b*X(.5)+c*X(.94)}" cy="${a*(585-150*g)+b*520+c*420+13}" r="12" fill="${['#ffd54a','#ff8a5c','#8fe0d0','#f7a8c4'][i]}"/>`}).join(''))}
+  ${pop(.5,at(X(.72),612,.95*g,sit('Bear','#8a5a3b')))}
+  ${pop(.6,at(X(.39),628,.85*g,sit('Fox','#e8742c','#fff4e6')))}
+  ${pop(.7,at(X(.85),632,.82*g,sit('Rabbit','#dcd2ca','#fff')))}
+  ${pop(.8,at(X(.09),606,.74*g,face.Hedgehog))}
+  ${pop(.88,at(X(.93),452,.72*g,sit('Owl','#6f5a8c','#cabbe0')))}
+  ${pop(.95,at(X(.63),700,.66*g,face.Raccoon))}`;
+ }
+ const pops=[...svg.querySelectorAll('.pop')],tr=[...svg.querySelectorAll('.trash')],murk=svg.querySelector('.murk'),dusk=svg.querySelector('.dusk'),moon=svg.querySelector('.moon');
+ svg.classList.toggle('still',!!small);
+ return p=>{
+  pops.forEach(e=>e.classList.toggle('on',p>=+e.dataset.t));
+  tr.forEach(e=>e.classList.toggle('gone',p>=+e.dataset.t-1e-6));
+  murk?.setAttribute('opacity',(.86*(1-p)).toFixed(3));
+  dusk?.setAttribute('opacity',Math.max(0,1-p*2.2).toFixed(3));
+  moon?.setAttribute('transform',`translate(${X(.1+.06*p)} ${Math.round(430-350*Math.min(1,p*1.3))})`);
+ };
+}
+
+/* ---------- Piano listener ----------
+ A piano note holds one exact pitch, close to a semitone. Speech slides and noise has no pitch.
+ So: find spectral peaks, follow them, and call it a note when one stays put for about a fifth of a second. */
+class Ear{
+ async open(){
+  this.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  this.ctx=new (window.AudioContext||window.webkitAudioContext)();await this.ctx.resume();
+  this.an=this.ctx.createAnalyser();this.an.fftSize=8192;this.an.smoothingTimeConstant=0;
+  this.src=this.ctx.createMediaStreamSource(this.stream);this.src.connect(this.an);
+  this.d=new Float32Array(this.an.frequencyBinCount);this.bg=null;this.tracks=[];
+  this.hz=this.ctx.sampleRate/8192;
+ }
+ close(){this.stream?.getTracks().forEach(t=>t.stop());this.ctx?.close().catch(()=>{});this.ctx=null}
+ get lost(){return !this.stream||this.stream.getTracks().every(t=>t.readyState==='ended')}
+ hear(dt,min){
+  if(!this.ctx)return false;
+  if(this.ctx.state!=='running')this.ctx.resume().catch(()=>{});
+  const d=this.d,lo=Math.floor(85/this.hz),hi=Math.ceil(2300/this.hz);this.an.getFloatFrequencyData(d);
+  if(!isFinite(d[lo+9]))return false;
+  if(!this.bg)this.bg=Float32Array.from(d);
+  const bg=this.bg,pk=[];
+  for(let i=lo;i<hi;i++){
+   if(d[i]>min&&d[i]>d[i-1]&&d[i]>=d[i+1]&&d[i]>bg[i]+9){
+    let s=0;for(let j=4;j<13;j++)s+=d[i-j]+d[i+j];
+    if(d[i]>s/18+15){const a=d[i-1],b=d[i],c=d[i+1];pk.push({f:(i+.5*(a-c)/(a-2*b+c))*this.hz,v:b})}
+   }
+  }
+  // a steady hum (fan, fridge) slowly becomes background; music does not, because notes fade
+  for(let i=lo;i<hi;i++)bg[i]+=d[i]>bg[i]?Math.min(1.2*dt,d[i]-bg[i]):(d[i]-bg[i])*.25;
+  pk.sort((a,b)=>b.v-a.v);const top=pk.slice(0,10).filter(p=>p.v>pk[0].v-30),next=[];
+  for(const t of this.tracks){
+   const tol=f=>Math.max(f*.0075,1.2),j=top.findIndex(p=>Math.abs(p.f-t.f)<tol(t.f)&&Math.abs(p.f-t.f0)<tol(t.f0)*1.5);
+   if(j>=0){const p=top.splice(j,1)[0];next.push({f0:t.f0,f:p.f,age:t.age+dt})}
+  }
+  top.forEach(p=>next.push({f0:p.f,f:p.f,age:0}));this.tracks=next;
+  // a tone held unchanged for over 12 seconds is a machine, not a piano
+  return next.some(t=>{if(t.age<.19)return false;if(t.age>12){const i=Math.round(t.f/this.hz);for(let j=i-3;j<=i+3;j++)bg[j]=Math.max(bg[j],d[j]);return false}const n=12*Math.log2(t.f/440);return Math.abs(n-Math.round(n))<.35});
+ }
+}
+
+/* ---------- Setup screen ---------- */
+let set={k:'lake',min:20,buf:15,sens:-76,...store.get('set',{})};try{['friends','now'].forEach(k=>localStorage.removeItem('piano-timer-'+k))}catch{}
+const save=()=>store.set('set',set);
+function setup(){
+ document.querySelectorAll('.pick').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===set.k));
+ $('mins').textContent=set.min+' min';
+ $('pre').innerHTML=[5,10,15,20,30].map(m=>`<button data-m="${m}" aria-pressed="${m===set.min}">${m}</button>`).join('');
+ $('buf').value=set.buf;$('sens').value=set.sens;
+}
+function minis(){for(const k of['lake','camp']){const v=document.querySelector(`#p-${k} svg`),b=v.getBoundingClientRect();if(b.width)build(v,k,Math.max(480,750*b.width/b.height),1)(k==='lake'?.5:.9)}}
+document.querySelectorAll('.pick').forEach(b=>b.onclick=()=>{set.k=b.dataset.k;save();setup()});
+$('less').onclick=()=>{set.min=Math.max(1,set.min-1);save();setup()};
+$('more').onclick=()=>{set.min=Math.min(120,set.min+1);save();setup()};
+$('pre').onclick=e=>{const m=+e.target.dataset.m;if(m){set.min=m;save();setup()}};
+$('gear').onclick=()=>{const o=$('opts');o.hidden=!o.hidden;$('gear').setAttribute('aria-expanded',!o.hidden)};
+$('buf').onchange=e=>{set.buf=+e.target.value;save()};
+$('sens').onchange=e=>{set.sens=+e.target.value;save()};
+
+/* ---------- Session ---------- */
+let S=null,ear=null,loop=0,paint=null,lock=null;
+const show=t=>{$('msg').textContent=t;$('msg').hidden=!t};
+async function wake(){try{lock=await navigator.wakeLock.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(S&&!document.hidden)wake()});
+async function begin(){
+ $('start').disabled=true;show('');
+ const e=new Ear();
+ try{await e.open()}catch(x){
+  e.close();show(x.name==='NotFoundError'?'No microphone was found on this device.':'The timer needs the microphone to hear the piano. Allow it for this page in Chrome, then press Start again.');
+  $('start').disabled=false;return}
+ $('start').disabled=false;
+ ear=e;
+ S={k:set.k,min:set.min,played:0,total:0,run:0,best:0};
+ Object.assign(S,{st:'ready',quiet:0,ev:0,evAge:0,bonus:false,last:performance.now(),float:0});
+ $('home').hidden=true;$('play').hidden=false;$('done').hidden=$('paused').hidden=true;
+ $('full').hidden=!document.fullscreenEnabled||!!document.fullscreenElement;
+ draw();wake();clearInterval(loop);loop=setInterval(tick,50);
+}
+function draw(){if(!S)return;$('notes').textContent='';$('play').classList.toggle('camp',S.k==='camp');paint=build($('scene'),S.k,Math.max(400,750*innerWidth/innerHeight));look()}
+const prog=()=>S.bonus?1:Math.min(1,S.played/(S.min*60));
+function look(){
+ const goal=S.min*60;
+ $('num').textContent=S.bonus?'+'+mmss(Math.floor(S.played-goal)):S.k==='lake'?mmss(goal-S.played):mmss(Math.floor(S.played));
+ $('sub').textContent=S.bonus?'extra':S.k==='lake'?'to go':`of ${S.min} min`;
+ $('play').classList.toggle('sleep',S.st==='sleep');
+ $('say').textContent=S.st==='ready'?'Play to start':S.st==='sleep'?'Play to wake up':S.quiet>3?'Take your time':'I hear you!';
+ const left=S.st==='run'?(S.quiet<1?1:1-S.quiet/set.buf):0;$('ring').style.strokeDashoffset=138.3*(1-left);$('ring').style.opacity=left>.01?1:0;
+ paint(prog());
+}
+const glyph=[
+ 'M22 8h7v2c2 9 15 11 13 26c-2-8-8-11-13-12v26a12 9-20 1 1-7-8z',
+ 'M16 12L48 5v38a11 8.5-20 1 1-6-8V18L22 22v28a11 8.5-20 1 1-6-8z',
+ 'M27 6h7v43a12 9-20 1 1-7-8z'];
+const tint={lake:['#c8321a','#6a35b0','#b3205f','#0b5a78'],camp:['#ffd95c','#8ff0dc','#ffb0cf','#ffb482']};
+let nth=0;
+function floatNote(){
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const e=document.createElement('div'),c=tint[S.k];nth++;
+ e.style.setProperty('--y',7+Math.random()*7+'vh');e.style.setProperty('--h',6.5+Math.random()*2.5+'vh');
+ e.innerHTML=`<svg viewBox="0 0 60 60"><path d="${glyph[nth%3]}" fill="${c[nth%4]}"/></svg>`;
+ e.onanimationend=x=>{if(x.target===e)e.remove()};$('notes').append(e);
+}
+function tick(){
+ const now=performance.now(),dt=Math.min(1,(now-S.last)/1000);S.last=now;
+ if(S.st==='paused'||S.st==='done')return;
+ if(ear.lost){hold('The microphone stopped','Press Keep going to turn it back on.');return}
+ const note=ear.hear(dt,set.sens);
+ if(note&&S.st==='run'&&now-S.float>850){S.float=now;floatNote()}
+ S.total+=dt;S.quiet=note?0:S.quiet+dt;
+ if(S.st==='run'){
+  S.played+=dt;S.run+=dt;S.best=Math.max(S.best,S.run);
+  if(S.quiet>=set.buf){S.st='sleep';S.run=0;S.ev=0}
+ }else{ // needs a little real playing to start, so one stray sound does not
+  if(note){S.ev+=dt;S.evAge=0}else if((S.evAge+=dt)>4)S.ev=0;
+  if(S.ev>.35)S.st='run';
+ }
+ look();
+ if(!S.bonus&&S.played>=S.min*60)finish(true);
+}
+function chime(){try{const c=ear.ctx;[523,659,784,1047].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain(),t=c.currentTime+i*.16;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.22,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.9);o.connect(g).connect(c.destination);o.start(t);o.stop(t+1)})}catch{}}
+function finish(full){
+ S.st='done';$('paused').hidden=true;
+ if(full)chime();
+ $('dh').textContent=!full?'Good practice!':S.k==='lake'?'The lake is clean!':'Camp is ready!';$('extra').hidden=!full;
+ $('stats').innerHTML=[[S.played,'piano time'],[S.total,'start to finish'],[S.best,'longest go']].map(([v,t])=>`<div><b>${mmss(Math.floor(v))}</b>${t}</div>`).join('');
+ setTimeout(()=>{if(S?.st==='done')$('done').hidden=false},full?3500:0);
+}
+function leave(){
+ clearInterval(loop);ear?.close();ear=null;S=null;lock?.release?.().catch(()=>{});lock=null;
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+ $('play').hidden=true;$('home').hidden=false;setup();minis();
+}
+$('start').onclick=()=>begin();
+function hold(title,text='',leaving){
+ if(S.st!=='paused'){S.was=S.st;S.st='paused'}
+ $('ph').textContent=title;$('pp').textContent=text;$('pp').hidden=!text;$('quit').hidden=!!leaving;$('paused').hidden=false;
+}
+$('pause').onclick=()=>{if(S.st!=='done')hold('Paused')};
+$('home2').onclick=()=>{if(S.st==='done'||S.played<5)leave();else hold('Go home?','The clock will start over.',true)};
+$('gohome').onclick=()=>leave();
+$('cont').onclick=async()=>{
+ if(ear.lost){const e=new Ear();try{await e.open()}catch{e.close();$('pp').hidden=false;$('pp').textContent='The microphone is still off.';return}ear.close();ear=e}
+ S.st=S.was;S.quiet=0;S.last=performance.now();$('paused').hidden=true};
+$('quit').onclick=()=>finish(false);
+$('fin').onclick=leave;
+$('extra').onclick=()=>{S.bonus=true;S.st='run';S.quiet=0;S.last=performance.now();$('done').hidden=true};
+$('full').onclick=()=>document.documentElement.requestFullscreen().then(()=>$('full').hidden=true).catch(()=>$('full').hidden=true);
+let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>S?draw():minis(),150)});
+setup();minis();
+}
+</script>
+</body>
+</html>
