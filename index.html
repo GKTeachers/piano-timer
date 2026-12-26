@@ -49,7 +49,7 @@ select{font:500 17px "Baloo 2",sans-serif;min-height:48px;border-radius:12px;bor
 <main id="home">
   <header><h1>Piano practice</h1><button id="gear" class="soft" aria-expanded="false" aria-controls="opts">Settings</button></header>
   <div id="opts" hidden>
-    <label for="buf">Quiet time allowed
+    <label for="buf">Longest quiet time
       <select id="buf"><option value="10">10 seconds</option><option value="15" selected>15 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option></select></label>
     <label for="sens">Microphone
       <select id="sens"><option value="-86">Extra sensitive</option><option value="-76" selected>Normal</option><option value="-64">Less sensitive</option></select></label>
@@ -232,7 +232,7 @@ class Ear{
   this.ctx=new (window.AudioContext||window.webkitAudioContext)();await this.ctx.resume();
   this.an=this.ctx.createAnalyser();this.an.fftSize=8192;this.an.smoothingTimeConstant=0;
   this.src=this.ctx.createMediaStreamSource(this.stream);this.src.connect(this.an);
-  this.d=new Float32Array(this.an.frequencyBinCount);this.bg=null;this.tracks=[];
+  this.d=new Float32Array(this.an.frequencyBinCount);this.bg=null;this.tracks=[];this.t=0;this.past=[];this.hit=null;this.struck=null;
   this.hz=this.ctx.sampleRate/8192;
  }
  close(){this.stream?.getTracks().forEach(t=>t.stop());this.ctx?.close().catch(()=>{});this.ctx=null}
@@ -241,6 +241,7 @@ class Ear{
   if(!this.ctx)return false;
   if(this.ctx.state!=='running')this.ctx.resume().catch(()=>{});
   const d=this.d,lo=Math.floor(85/this.hz),hi=Math.ceil(2300/this.hz);this.an.getFloatFrequencyData(d);
+  this.struck=null;this.t+=dt;
   if(!isFinite(d[lo+9]))return false;
   if(!this.bg)this.bg=Float32Array.from(d);
   const bg=this.bg,pk=[];
@@ -255,12 +256,39 @@ class Ear{
   pk.sort((a,b)=>b.v-a.v);const top=pk.slice(0,10).filter(p=>p.v>pk[0].v-30),next=[];
   for(const t of this.tracks){
    const tol=f=>Math.max(f*.0075,1.2),j=top.findIndex(p=>Math.abs(p.f-t.f)<tol(t.f)&&Math.abs(p.f-t.f0)<tol(t.f0)*1.5);
-   if(j>=0){const p=top.splice(j,1)[0];next.push({f0:t.f0,f:p.f,age:t.age+dt})}
+   if(j>=0){const p=top.splice(j,1)[0];next.push({f0:t.f0,f:p.f,v:p.v,age:t.age+dt,was:t.age})}
   }
-  top.forEach(p=>next.push({f0:p.f,f:p.f,age:0}));this.tracks=next;
+  top.forEach(p=>next.push({f0:p.f,f:p.f,v:p.v,age:0,was:0}));this.tracks=next;
+  // which key was struck: strong new pitches that jumped up from quiet, grouped so one key press (or chord) is one hit.
+  // Only the note name is kept, because the octave above often rings as loudly as the note itself.
+  const before=this.past.find(x=>this.t-x.t<.5);
+  for(const t of next)if(t.age>=.19&&t.was<.19&&t.v>pk[0].v-18){
+   const n=12*Math.log2(t.f/440),k=Math.round(n),i=Math.round(t.f/this.hz);
+   if(Math.abs(n-k)>.35||!before||Math.max(before.d[i-1],before.d[i],before.d[i+1])>t.v-10)continue;
+   const h={t:this.t,v:t.v,name:((k%12)+12)%12};
+   if(!this.hit)this.hit=h;else if(h.v>this.hit.v)this.hit={...h,t:this.hit.t};
+  }
+  if(this.hit&&this.t-this.hit.t>.16){this.struck=this.hit.name;this.hit=null}
+  this.past.push({t:this.t,d:Float32Array.from(d)});while(this.past.length&&this.t-this.past[0].t>.5)this.past.shift();
   // a tone held unchanged for over 12 seconds is a machine, not a piano
   return next.some(t=>{if(t.age<.19)return false;if(t.age>12){const i=Math.round(t.f/this.hz);for(let j=i-3;j<=i+3;j++)bg[j]=Math.max(bg[j],d[j]);return false}const n=12*Math.log2(t.f/440);return Math.abs(n-Math.round(n))<.35});
  }
+}
+
+/* ---------- Quiet time is earned ----------
+ The clock runs while there is time left in the tank. Each new note adds a little, so a full tank takes about three once she is playing.
+ One key, or two keys back and forth, adds nothing: it takes three different notes among the recent ones. */
+class Tank{
+ constructor(max){this.max=max;this.left=0;this.t=0;this.hits=[]}
+ get kinds(){return new Set(this.hits.map(h=>h.name)).size}
+ step(dt,name){
+  this.t+=dt;this.left=Math.max(0,this.left-dt);
+  this.hits=this.hits.filter(h=>this.t-h.t<15).slice(-8);
+  if(name===null)return;
+  const same=this.hits.at(-1)?.name===name;this.hits.push({t:this.t,name});
+  if(this.kinds>=3)this.left=Math.min(this.max,this.left+this.max/(same?10:3));
+ }
+ rest(){this.left=0;this.hits=[]}
 }
 
 /* ---------- Setup screen ---------- */
@@ -282,7 +310,7 @@ $('buf').onchange=e=>{set.buf=+e.target.value;save()};
 $('sens').onchange=e=>{set.sens=+e.target.value;save()};
 
 /* ---------- Session ---------- */
-let S=null,ear=null,loop=0,paint=null,lock=null;
+let S=null,ear=null,tank=null,loop=0,paint=null,lock=null;
 const show=t=>{$('msg').textContent=t;$('msg').hidden=!t};
 async function wake(){try{lock=await navigator.wakeLock.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(S&&!document.hidden)wake()});
@@ -293,9 +321,9 @@ async function begin(){
   e.close();show(x.name==='NotFoundError'?'No microphone was found on this device.':'The timer needs the microphone to hear the piano. Allow it for this page in Chrome, then press Start again.');
   $('start').disabled=false;return}
  $('start').disabled=false;
- ear=e;
+ ear=e;tank=new Tank(set.buf);
  S={k:set.k,min:set.min,played:0,total:0,run:0,best:0};
- Object.assign(S,{st:'ready',quiet:0,ev:0,evAge:0,bonus:false,last:performance.now(),float:0});
+ Object.assign(S,{st:'ready',quiet:0,bonus:false,last:performance.now(),float:0});
  $('home').hidden=true;$('play').hidden=false;$('done').hidden=$('paused').hidden=true;
  $('full').hidden=!document.fullscreenEnabled||!!document.fullscreenElement;
  draw();wake();clearInterval(loop);loop=setInterval(tick,50);
@@ -307,8 +335,8 @@ function look(){
  $('num').textContent=S.bonus?'+'+mmss(Math.floor(S.played-goal)):S.k==='lake'?mmss(goal-S.played):mmss(Math.floor(S.played));
  $('sub').textContent=S.bonus?'extra':S.k==='lake'?'to go':`of ${S.min} min`;
  $('play').classList.toggle('sleep',S.st==='sleep');
- $('say').textContent=S.st==='ready'?'Play to start':S.st==='sleep'?'Play to wake up':S.quiet>3?'Take your time':'I hear you!';
- const left=S.st==='run'?(S.quiet<1?1:1-S.quiet/set.buf):0;$('ring').style.strokeDashoffset=138.3*(1-left);$('ring').style.opacity=left>.01?1:0;
+ $('say').textContent=S.st==='ready'?'Play to start':S.st==='sleep'?'Play to wake up':S.quiet>3?'Take your time':tank.left<set.buf*.6&&tank.kinds<3?'Play your song!':'I hear you!';
+ const left=S.st==='run'?Math.min(1,tank.left/set.buf*1.08):0;$('ring').style.strokeDashoffset=138.3*(1-left);$('ring').style.opacity=left>.01?1:0;
  paint(prog());
 }
 const glyph=[
@@ -328,16 +356,14 @@ function tick(){
  const now=performance.now(),dt=Math.min(1,(now-S.last)/1000);S.last=now;
  if(S.st==='paused'||S.st==='done')return;
  if(ear.lost){hold('The microphone stopped','Press Keep going to turn it back on.');return}
- const note=ear.hear(dt,set.sens);
- if(note&&S.st==='run'&&now-S.float>850){S.float=now;floatNote()}
+ const note=ear.hear(dt,set.sens),name=ear.struck;
+ tank.step(dt,name);
  S.total+=dt;S.quiet=note?0:S.quiet+dt;
  if(S.st==='run'){
+  if(name!==null&&now-S.float>450){S.float=now;floatNote()}
   S.played+=dt;S.run+=dt;S.best=Math.max(S.best,S.run);
-  if(S.quiet>=set.buf){S.st='sleep';S.run=0;S.ev=0}
- }else{ // needs a little real playing to start, so one stray sound does not
-  if(note){S.ev+=dt;S.evAge=0}else if((S.evAge+=dt)>4)S.ev=0;
-  if(S.ev>.35)S.st='run';
- }
+  if(tank.left<=0){S.st='sleep';S.run=0;tank.rest()}
+ }else if(tank.left>0)S.st='run';
  look();
  if(!S.bonus&&S.played>=S.min*60)finish(true);
 }
@@ -364,10 +390,10 @@ $('home2').onclick=()=>{if(S.st==='done'||S.played<5)leave();else hold('Go home?
 $('gohome').onclick=()=>leave();
 $('cont').onclick=async()=>{
  if(ear.lost){const e=new Ear();try{await e.open()}catch{e.close();$('pp').hidden=false;$('pp').textContent='The microphone is still off.';return}ear.close();ear=e}
- S.st=S.was;S.quiet=0;S.last=performance.now();$('paused').hidden=true};
+ S.st=S.was;if(S.st==='run')tank.left=set.buf;S.quiet=0;S.last=performance.now();$('paused').hidden=true};
 $('quit').onclick=()=>finish(false);
 $('fin').onclick=leave;
-$('extra').onclick=()=>{S.bonus=true;S.st='run';S.quiet=0;S.last=performance.now();$('done').hidden=true};
+$('extra').onclick=()=>{S.bonus=true;S.st='run';tank.left=set.buf;S.quiet=0;S.last=performance.now();$('done').hidden=true};
 $('full').onclick=()=>document.documentElement.requestFullscreen().then(()=>$('full').hidden=true).catch(()=>$('full').hidden=true);
 let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>S?draw():minis(),150)});
 setup();minis();
